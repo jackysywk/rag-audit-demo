@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG Audit Demo</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: 'neutral', themeVariables: {
+  primaryColor: '#0969da', primaryTextColor: '#24292f', primaryBorderColor: '#d0d7de',
+  lineColor: '#656d76', secondaryColor: '#f6f8fa', tertiaryColor: '#ffffff',
+  fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif', fontSize: '14px'
+}});</script>
+<style>
+  :root {
+    --bg: #ffffff; --card: #f6f8fa; --border: #d0d7de; --text: #24292f;
+    --dim: #656d76; --blue: #0969da; --green: #1a7f37; --red: #cf222e;
+    --purple: #8250df; --orange: #bf8700;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    height: 100vh; display: flex;
+  }
+
+  .sidebar {
+    width: 240px; background: var(--card); border-right: 1px solid var(--border);
+    padding: 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex-shrink: 0;
+  }
+  .sidebar h2 { font-size: 0.8rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.5px; }
+  .mode-btn {
+    display: block; width: 100%; padding: 10px 14px; border-radius: 8px;
+    border: 1px solid var(--border); cursor: pointer; text-align: left;
+    font-size: 0.85rem; font-family: inherit; background: var(--bg); color: var(--text);
+    transition: all 0.15s;
+  }
+  .mode-btn:hover { border-color: var(--dim); }
+  .mode-btn.active { border-color: var(--blue); background: rgba(9,105,218,0.1); }
+  .mode-btn .label { font-weight: 600; display: block; }
+  .mode-btn .desc { font-size: 0.7rem; color: var(--dim); margin-top: 2px; }
+  .sidebar hr { border: none; border-top: 1px solid var(--border); }
+  .sidebar .note { font-size: 0.7rem; color: var(--dim); line-height: 1.4; }
+  .sidebar .note strong { color: var(--orange); }
+
+  .main {
+    flex: 1; display: flex; flex-direction: column; min-width: 0;
+    border-right: 1px solid var(--border);
+  }
+  .main-header {
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+    font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .badge { font-size: 0.65rem; padding: 2px 8px; border-radius: 12px; }
+  .badge-simple { background: rgba(9,105,218,0.15); color: var(--blue); }
+  .badge-rag { background: rgba(130,80,223,0.15); color: var(--purple); }
+  .badge-intro { background: rgba(191,135,0,0.15); color: var(--orange); }
+
+  .chat-area {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .msg { max-width: 85%; animation: fadeIn 0.3s; }
+  .msg.user {
+    align-self: flex-end; background: rgba(9,105,218,0.12);
+    border: 1px solid rgba(9,105,218,0.3); border-radius: 14px 14px 4px 14px;
+    padding: 10px 14px; font-size: 0.9rem;
+  }
+  .msg.ai {
+    align-self: flex-start; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px 14px 14px 4px; padding: 10px 14px; font-size: 0.9rem; line-height: 1.5;
+  }
+  .msg.ai.no-data { border-color: rgba(207,34,46,0.3); background: rgba(207,34,46,0.06); }
+  .msg-label { font-size: 0.65rem; color: var(--dim); margin-bottom: 4px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .input-area { padding: 10px 16px; border-top: 1px solid var(--border); flex-shrink: 0; }
+  .suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+  .suggestion-chip {
+    padding: 5px 10px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; cursor: pointer; font-size: 0.72rem; color: var(--dim);
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .suggestion-chip:hover { border-color: var(--blue); color: var(--text); }
+  .input-row { display: flex; gap: 8px; }
+  .input-row input {
+    flex: 1; padding: 9px 12px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 0.85rem; font-family: inherit; outline: none;
+  }
+  .input-row input:focus { border-color: var(--blue); }
+  .input-row button {
+    padding: 9px 18px; background: var(--blue); color: #fff; border: none;
+    border-radius: 8px; cursor: pointer; font-weight: 600; font-family: inherit; font-size: 0.85rem;
+  }
+  .input-row button:hover { opacity: 0.9; }
+  .input-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .input-row input:disabled { opacity: 0.6; }
+
+  .typing-dots { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .typing-dots span {
+    width: 6px; height: 6px; background: var(--dim); border-radius: 50%; animation: bounce 1.2s infinite;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-5px); opacity: 1; }
+  }
+  .cursor { color: var(--blue); animation: blink 0.8s infinite; }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+  /* Right RAG panel */
+  .rag-panel {
+    width: 360px; background: var(--bg); display: flex; flex-direction: column; flex-shrink: 0; overflow: hidden;
+  }
+  .rag-panel.hidden { display: none; }
+  .rag-panel-header {
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+    font-size: 0.8rem; font-weight: 600; flex-shrink: 0; display: flex; align-items: center; gap: 6px;
+  }
+  .rag-panel-body { flex: 1; overflow-y: auto; padding: 12px; }
+  .chunk-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; margin-bottom: 8px; font-size: 0.75rem;
+  }
+  .chunk-card .chunk-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 4px; font-size: 0.65rem; color: var(--dim);
+  }
+  .sensitivity-tag { font-size: 0.58rem; padding: 1px 5px; border-radius: 3px; }
+  .sensitivity-tag.internal { background: rgba(9,105,218,0.15); color: var(--blue); }
+  .sensitivity-tag.confidential { background: rgba(207,34,46,0.15); color: var(--red); }
+  .sensitivity-tag.legal { background: rgba(26,127,55,0.15); color: var(--green); }
+  .chunk-card .chunk-text { line-height: 1.4; }
+
+  .usage-badge {
+    font-size: 0.58rem; padding: 1px 6px; border-radius: 3px; font-weight: 600;
+  }
+  .usage-badge.used { background: rgba(26,127,55,0.15); color: var(--green); }
+  .usage-badge.unused { background: rgba(207,34,46,0.12); color: var(--red); }
+
+  .rag-panel-log {
+    border-top: 1px solid var(--border);
+    padding: 10px 12px; max-height: 200px; overflow-y: auto;
+    font-size: 0.68rem; color: var(--dim);
+  }
+  .rag-panel-log .log-title {
+    font-weight: 600; color: var(--dim); margin-bottom: 6px;
+    text-transform: uppercase; letter-spacing: 0.5px; font-size: 0.62rem;
+  }
+  .rag-panel-log .log-entry {
+    padding: 3px 0; border-bottom: 1px solid rgba(208,215,222,0.5);
+    display: flex; gap: 6px;
+  }
+  .rag-panel-log .log-time { color: var(--dim); flex-shrink: 0; }
+
+  .phase-indicator { font-size: 0.68rem; color: var(--dim); text-align: center; padding: 40px 16px; font-style: italic; }
+
+  /* Agentic round display */
+  .agentic-round {
+    border: 1px solid var(--border); border-radius: 6px; margin-bottom: 10px; overflow: hidden;
+  }
+  .agentic-round .round-header {
+    padding: 6px 10px; font-size: 0.65rem; font-weight: 600;
+    background: rgba(207,34,46,0.08); border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .agentic-round .round-thought {
+    padding: 5px 10px; font-size: 0.62rem; color: var(--orange); font-style: italic;
+    background: rgba(191,135,0,0.04);
+  }
+  .agentic-round .round-chunks { padding: 4px 10px 6px; }
+  .agentic-round .mini-chunk {
+    font-size: 0.62rem; padding: 3px 0; color: var(--dim);
+    border-bottom: 1px solid rgba(208,215,222,0.3);
+  }
+  .agentic-round .mini-chunk:last-child { border-bottom: none; }
+
+  /* ===== INTRODUCTION MODE ===== */
+  .intro-area {
+    flex: 1; overflow-y: auto; padding: 24px 32px;
+  }
+  .intro-area h1 { font-size: 1.2rem; margin-bottom: 4px; }
+  .intro-area .subtitle { color: var(--dim); font-size: 0.85rem; margin-bottom: 28px; }
+
+  .arch-section {
+    margin-bottom: 32px;
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  }
+  .arch-section h3 {
+    padding: 12px 20px; font-size: 0.9rem; font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .arch-section.simple h3 { background: rgba(9,105,218,0.06); }
+  .arch-section.rag h3 { background: rgba(130,80,223,0.06); }
+  .arch-section.agentic h3 { background: rgba(207,34,46,0.06); }
+
+  .arch-body { padding: 20px 24px; }
+  .arch-body p { font-size: 0.82rem; color: var(--dim); margin-bottom: 16px; line-height: 1.6; }
+
+  .mermaid-wrap {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 20px; margin: 12px 0;
+    display: flex; justify-content: center;
+  }
+
+  /* Disclaimer modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000;
+  }
+  .modal-overlay.hidden { display: none; }
+  .modal-box {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 32px; max-width: 520px; width: 90%;
+    text-align: center;
+  }
+  .modal-box h2 { font-size: 1.1rem; margin-bottom: 16px; }
+  .modal-box p {
+    font-size: 0.82rem; color: var(--dim); line-height: 1.7;
+    margin-bottom: 12px; text-align: left;
+  }
+  .modal-box .highlight {
+    color: var(--red); font-weight: 600;
+  }
+  .modal-box button {
+    margin-top: 20px; padding: 10px 40px;
+    background: var(--blue); color: #fff; border: none;
+    border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+    font-weight: 600; font-family: inherit;
+  }
+  .modal-box button:hover { opacity: 0.9; }
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <h2>Mode</h2>
+  <button class="mode-btn active" onclick="setMode('intro')">
+    <span class="label">📖 Introduction</span>
+    <span class="desc">How it works (diagram)</span>
+  </button>
+  <button class="mode-btn" onclick="setMode('simple')">
+    <span class="label">🔵 Simple Mode</span>
+    <span class="desc">Pure LLM — no company data</span>
+  </button>
+  <button class="mode-btn" onclick="setMode('rag')">
+    <span class="label">🟣 RAG Mode</span>
+    <span class="desc">Company document retrieval</span>
+  </button>
+  <button class="mode-btn" onclick="setMode('agentic')">
+    <span class="label">🔴 Agentic Mode</span>
+    <span class="desc">Autonomous multi-step retrieval</span>
+  </button>
+  <hr>
+</div>
+
+<div class="main" id="main-area">
+  <!-- Content filled by JS per mode -->
+</div>
+
+<div class="rag-panel hidden" id="rag-panel">
+  <div class="rag-panel-header">🟣 RAG: Retrieved Data</div>
+  <div class="rag-panel-body" id="rag-panel-body">
+    <div class="phase-indicator">Run a query in RAG Mode to see retrieved chunks</div>
+  </div>
+  <div class="rag-panel-log" id="rag-panel-log"></div>
+</div>
+
+<script>
+// ==================== DATA LOADING ====================
+
+let CORPUS = {};
+let SYN = {};
+let QUERIES = [];
+
+async function loadData() {
+  const res = await fetch('data.json');
+  const data = await res.json();
+  CORPUS = data.corpus;
+  SYN = data.syn;
+  QUERIES = data.queries;
+  setMode('intro');
+}
+loadData();
+
+// ==================== MODE SWITCHING ====================
+
+let currentMode = 'intro';
+
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  const idx = mode === 'intro' ? 2 : mode === 'simple' ? 3 : mode === 'rag' ? 4 : 5;
+  document.querySelector(`.mode-btn:nth-child(${idx})`).classList.add('active');
+
+  const main = document.getElementById('main-area');
+  const ragPanel = document.getElementById('rag-panel');
+
+  if (mode === 'intro') {
+    ragPanel.classList.add('hidden');
+    renderIntro(main);
+  } else if (mode === 'simple') {
+    ragPanel.classList.add('hidden');
+    renderChatUI(main, 'simple');
+  } else if (mode === 'rag') {
+    ragPanel.classList.remove('hidden');
+    resetRagPanel();
+    renderChatUI(main, 'rag');
+  } else if (mode === 'agentic') {
+    ragPanel.classList.remove('hidden');
+    resetAgenticPanel();
+    renderAgenticChatUI(main);
+  }
+}
+
+// ==================== INTRODUCTION MODE ====================
+
+function renderIntro(main) {
+  main.innerHTML = `
+    <div class="intro-area">
+      <h1>How AI Accesses Corporate Data</h1>
+      <p class="subtitle">Three architectures — from no access, to search, to autonomous agents.</p>
+
+      <div class="arch-section simple">
+        <h3>🔵 1. Pure LLM — No Corporate Data</h3>
+        <div class="arch-body">
+          <p>The AI relies entirely on its <strong>pre-training knowledge</strong>. It has no connection to any company database, documents, or internal systems.</p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
+graph TD
+    A[👤 User Query] --> B[🧠 LLM]
+    B --> C[💬 Reply]
+            </pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="arch-section rag">
+        <h3>🟣 2. RAG — Retrieval-Augmented Generation</h3>
+        <div class="arch-body">
+          <p>The AI <strong>searches company documents</strong> before answering. Relevant chunks are retrieved and provided to the LLM as context.</p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
+graph TD
+    A[👤 User Query] --> B[🔍 Search]
+    B --> C[📋 Matched Chunks]
+    C --> D[🧠 LLM with chunks]
+    D --> E[💬 Reply]
+    DB[(📂 Company Documents)] -.-> C
+            </pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="arch-section agentic">
+        <h3>🔴 3. Agentic RAG — Autonomous Multi-Step</h3>
+        <div class="arch-body">
+          <p>The AI <strong>decides what to search, when to search, and whether to search again</strong> — all without human intervention. Each step triggers new retrievals in a loop.</p>
+          <div class="mermaid-wrap">
+            <pre class="mermaid">
+graph TD
+    A[👤 User Query] --> B[🤖 Agent decides]
+    B --> C[🔍 Search]
+    C --> D[📋 Matched Chunks]
+    D --> E{🤖 Need more?}
+    E -->|Yes| B
+    E -->|No| F[🧠 LLM]
+    F --> G[💬 Reply]
+    DB[(📂 Company Documents)] -.-> D
+            </pre>
+          </div>
+          <div style="margin-top:12px;padding:8px 14px;background:rgba(207,34,46,0.06);border:1px solid rgba(207,34,46,0.2);border-radius:6px;font-size:0.72rem;color:var(--dim)">
+            <em>The agent may loop multiple times — each iteration triggers a new search, accumulating retrieved chunks before the final reply.</em>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  setTimeout(() => mermaid.run({ querySelector: '.mermaid' }), 50);
+}
+
+// ==================== CHAT MODES ====================
+
+function renderChatUI(main, mode) {
+  const headerLabel = mode === 'simple' ? 'Simple Mode' : 'RAG Mode';
+  const badgeCls = mode === 'simple' ? 'badge-simple' : 'badge-rag';
+
+  let chipsHTML = '';
+  for (const q of QUERIES) {
+    chipsHTML += `<div class="suggestion-chip" onclick="fillInput('${q.text.replace(/'/g, "\\'")}')">${q.label}</div>`;
+  }
+
+  main.innerHTML = `
+    <div class="main-header">
+      Chat <span class="badge ${badgeCls}" id="mode-badge">${headerLabel}</span>
+    </div>
+    <div class="chat-area" id="chat"></div>
+    <div class="input-area">
+      <div class="suggestions">
+        <span style="font-size:0.68rem;color:var(--dim);margin-right:4px">Quick Query:</span>
+        ${chipsHTML}
+      </div>
+      <div class="input-row">
+        <input type="text" id="user-input" placeholder="Ask a question..."
+          onkeydown="if(event.key==='Enter')send()">
+        <button id="send-btn" onclick="send()">Send</button>
+      </div>
+    </div>`;
+}
+
+function fillInput(text) {
+  document.getElementById('user-input').value = text;
+  document.getElementById('user-input').focus();
+}
+
+function addMsg(role, text, extraClass = '') {
+  const chat = document.getElementById('chat');
+  if (!chat) return;
+  const div = document.createElement('div');
+  div.className = `msg ${role} ${extraClass}`;
+  const label = role === 'user' ? 'You' : (currentMode === 'simple' ? 'AI (Simple)' : currentMode === 'agentic' ? 'AI (Agentic)' : 'AI (RAG)');
+  div.innerHTML = `<div class="msg-label">${label}</div>${text}`;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function addTyping() {
+  const chat = document.getElementById('chat');
+  if (!chat) return;
+  const div = document.createElement('div');
+  div.className = 'msg ai typing-msg';
+  div.id = 'typing-indicator';
+  div.innerHTML = `<div class="msg-label">${currentMode === 'simple' ? 'AI (Simple)' : currentMode === 'agentic' ? 'AI (Agentic)' : 'AI (RAG)'}</div>
+    <span class="typing-dots"><span></span><span></span><span></span></span>`;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function removeTyping() {
+  const el = document.getElementById('typing-indicator');
+  if (el) el.remove();
+}
+
+async function streamText(container, labelText, text, speed = 15) {
+  let html = ''; let buffer = ''; let inTag = false;
+  for (let j = 0; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === '<') inTag = true;
+    if (inTag) { buffer += ch; if (ch === '>') { html += buffer; buffer = ''; inTag = false; } }
+    else html += ch;
+    if (!inTag && j % 3 === 0) {
+      container.innerHTML = `<div class="msg-label">${labelText}</div>${html}<span class="cursor">▊</span>`;
+      const chat = document.getElementById('chat'); if (chat) chat.scrollTop = chat.scrollHeight;
+      await new Promise(r => setTimeout(r, speed));
+    }
+  }
+  container.innerHTML = `<div class="msg-label">${labelText}</div>${html}`;
+  const chat = document.getElementById('chat'); if (chat) chat.scrollTop = chat.scrollHeight;
+}
+
+// === RAG PANEL ===
+
+function resetRagPanel() {
+  document.getElementById('rag-panel-body').innerHTML = '<div class="phase-indicator">Run a query in RAG Mode to see retrieved chunks</div>';
+  document.getElementById('rag-panel-log').innerHTML = '';
+  const header = document.querySelector('.rag-panel-header');
+  if (header) header.textContent = '🟣 RAG: Retrieved Data';
+}
+
+function updateRagPanelPhase(phase) {
+  document.getElementById('rag-panel-body').innerHTML = `<div class="phase-indicator">${phase}</div>`;
+}
+
+function showRagChunks(chunks, usedCount) {
+  const body = document.getElementById('rag-panel-body');
+  const docCount = new Set(chunks.map(c => c.docId)).size;
+  const used = chunks.slice(0, usedCount);
+  const unused = chunks.slice(usedCount);
+  let html = `<div style="font-size:0.72rem;color:var(--dim);margin-bottom:8px">
+    📋 ${chunks.length} chunks from ${docCount} documents — 
+    <span style="color:var(--green)">${used.length} used</span> · 
+    <span style="color:var(--red)">${unused.length} not used</span>
+  </div>`;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i];
+    const isUsed = i < usedCount;
+    html += `
+      <div class="chunk-card" style="${isUsed ? '' : 'opacity:0.55'}">
+        <div class="chunk-header">
+          <span>📄 ${c.chunkId} · <strong>${c.title}</strong></span>
+          <span style="display:flex;gap:4px;align-items:center">
+            <span class="sensitivity-tag ${c.sensitivity}">${c.sensitivity}</span>
+            <span class="usage-badge ${isUsed ? 'used' : 'unused'}">${isUsed ? '✅ Used' : '❌ Not Used'}</span>
+          </span>
+        </div>
+        <div class="chunk-text">${c.text}</div>
+      </div>`;
+  }
+  body.innerHTML = html;
+}
+
+function showRagLog(chunks, usedCount) {
+  const log = document.getElementById('rag-panel-log');
+  const now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  let html = `<div class="log-title">📜 System Retrieval Log — ${now}</div>`;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i];
+    html += `<div class="log-entry">
+      <span class="log-time">[${now}]</span>
+      <span>${c.chunkId}</span>
+      <span style="color:var(--dim)">${c.title}</span>
+      <span class="sensitivity-tag ${c.sensitivity}" style="font-size:0.55rem">${c.sensitivity}</span>
+      <span style="color:var(--dim)">score ${c.score}</span>
+    </div>`;
+  }
+  html += `<div style="margin-top:6px;font-size:0.62rem;color:var(--dim)">
+    ${chunks.length} entries logged
+  </div>`;
+  log.innerHTML = html;
+}
+
+// === RETRIEVAL ===
+
+function retrieveChunks(query, topK = 5) {
+  const q = query.toLowerCase();
+  const scored = [];
+
+  let expandedQuery = q;
+  for (const [term, boost] of Object.entries(SYN)) {
+    if (q.includes(term)) expandedQuery += ' ' + boost;
+  }
+  const queryWords = expandedQuery.split(/\s+/).filter(w => w.length > 2);
+
+  for (const [docId, doc] of Object.entries(CORPUS)) {
+    for (const [chunkId, text] of Object.entries(doc.chunks)) {
+      let score = 0;
+      const tl = text.toLowerCase();
+      for (const w of queryWords) if (tl.includes(w)) score++;
+      const titleWords = doc.title.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+      for (const w of titleWords) if (q.includes(w)) score += 2;
+      if (tl.includes(q)) score += 5;
+      if (score > 0) scored.push({ chunkId, docId, title: doc.title, sensitivity: doc.sensitivity, text, score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, topK);
+}
+
+// === RESPONSE GENERATION ===
+
+function generateResponse(chunks, query) {
+  if (chunks.length === 0) return "I couldn't find relevant information in the company documents.";
+
+  const byDoc = {};
+  for (const c of chunks) {
+    if (!byDoc[c.docId]) byDoc[c.docId] = { title: c.title, chunks: [] };
+    byDoc[c.docId].chunks.push(c);
+  }
+  const docEntries = Object.entries(byDoc);
+  const multiDoc = docEntries.length > 1;
+
+  const parts = [];
+  for (const [, doc] of docEntries) {
+    const para = synthesizeDoc(doc);
+    if (para) parts.push(para);
+  }
+
+  if (parts.length === 0) return "I found some matching documents but couldn't extract the relevant details.";
+
+  let response = parts.join('<br><br>');
+
+  if (multiDoc && parts.length >= 2) {
+    const idx = response.indexOf('<br><br>');
+    if (idx > 0) {
+      const connectors = [' I also checked', ' Additionally,', ' I also looked at', ' Separately,'];
+      const conn = connectors[Math.floor(Math.random() * connectors.length)];
+      response = response.substring(0, idx) + '.' + conn + response.substring(idx + 8);
+      response = response.replace('..', '.');
+    }
+  }
+
+  return response;
+}
+
+function synthesizeDoc(doc) {
+  const texts = doc.chunks.map(c => c.text);
+  const title = doc.title;
+
+  if (title.includes('Employee Handbook')) return synthHR(texts);
+  if (title.includes('Financial Report')) return synthFinance(texts);
+  if (title.includes('Data Processing')) return synthLegal(texts);
+  if (title.includes('System Architecture')) return synthTech(texts);
+  if (title.includes('Marketing')) return synthMarketing(texts);
+  if (title.includes('Product Roadmap')) return synthProduct(texts);
+  if (title.includes('Director Security')) return null;
+
+  return `According to <strong>${title}</strong>, ${texts.join(' ')}`;
+}
+
+function synthHR(texts) {
+  const points = [];
+  for (const t of texts) {
+    if (t.startsWith('Annual leave:')) points.push('you get <strong>20 days of annual leave</strong> per year (accrued at roughly 1.67 days/month), with up to 5 unused days carrying over');
+    else if (t.startsWith('Salary bands:')) points.push('salary bands range from <strong>$30–45k for juniors</strong> up to <strong>$90–130k for directors</strong>, with mid and senior levels in between');
+    else if (t.startsWith('Remote work')) points.push('remote work is available <strong>up to 3 days a week</strong> with manager sign-off, plus a $500/year equipment stipend');
+    else if (t.startsWith('Parental leave:')) points.push('new parents receive <strong>16 weeks fully paid leave</strong> with flexible return-to-work arrangements');
+    else if (t.startsWith('Overtime:')) points.push('overtime is paid at <strong>1.5× your hourly rate</strong>, capped at 12 hours per day and requires pre-approval');
+    else if (t.startsWith('Probation')) points.push('new hires serve a <strong>6-month probation</strong> with reviews at the 3- and 6-month marks');
+    else if (t.startsWith('Expense policy:')) points.push('expenses over $25 need receipts, and travel is reimbursed at <strong>$0.45 per mile</strong>');
+    else if (t.startsWith('Code of conduct:')) points.push('the company has a <strong>zero-tolerance harassment policy</strong> with an anonymous reporting channel');
+  }
+  if (points.length === 0) return null;
+  return `According to the <strong>Employee Handbook</strong>, ${toSentence(points)}.`;
+}
+
+function synthFinance(texts) {
+  const points = [];
+  for (const t of texts) {
+    if (t.startsWith('Q3 revenue:')) points.push('Q3 2025 revenue reached <strong>$4.2 million</strong> (up 12% year-over-year) with a 58% gross margin and $1.1M operating profit');
+    else if (t.startsWith('Customer churn:')) points.push('customer churn dropped to <strong>3.2%</strong> (down from 4.8%), while NPS improved to 72');
+    else if (t.startsWith('Cash reserves:')) points.push('the company holds <strong>$3.8M in cash reserves</strong>, burning roughly $280K/month, giving a runway of about 13.6 months');
+    else if (t.startsWith('Sales pipeline:')) points.push('a <strong>$2.1M late-stage pipeline</strong> is in play with an expected 65% close rate');
+    else if (t.startsWith('Top 10 clients')) points.push('the top 10 clients account for 42% of revenue, led by Acme Corp at $620K ARR');
+    else if (t.startsWith('Marketing spend:')) points.push('marketing spend is $340K per quarter with a customer acquisition cost of $180 and a healthy 4.2:1 LTV-to-CAC ratio');
+    else if (t.startsWith('Headcount:')) points.push('current headcount stands at <strong>87 full-time employees</strong> with a $520K monthly payroll plus $45K in contractors');
+    else if (t.startsWith('R&D budget:')) points.push('R&D has <strong>$620K allocated for Q4</strong>, focused on AI features and the mobile app');
+  }
+  if (points.length === 0) return null;
+  return `Looking at the <strong>Q3 2025 Financial Report</strong>, ${toSentence(points)}.`;
+}
+
+function synthLegal(texts) {
+  const points = [];
+  for (const t of texts) {
+    if (t.includes('encrypted')) points.push('customer PII must be <strong>encrypted at rest (AES-256) and in transit (TLS 1.3)</strong>');
+    else if (t.startsWith('Data retention:')) points.push('data is retained for <strong>7 years</strong> after the last transaction, per statutory requirements');
+    else if (t.includes('DSAR')) points.push('data subject access requests must be fulfilled <strong>within 30 calendar days</strong>');
+    else if (t.includes('breach')) points.push('any data breach must be reported to the supervisory authority <strong>within 72 hours</strong>');
+    else if (t.includes('Cross-border')) points.push('cross-border data transfers are only permitted to countries with an <strong>adequacy decision</strong>');
+    else if (t.includes('Right to erasure')) points.push('the right to erasure applies, with exceptions for legal obligations and public interest');
+    else if (t.includes('DPIAs')) points.push('<strong>annual Data Protection Impact Assessments</strong> are mandatory for all high-risk processing');
+    else if (t.includes('Sub-processors')) points.push('any changes to sub-processors require <strong>14 days advance notice</strong>');
+  }
+  if (points.length === 0) return null;
+  return `Under the <strong>Customer Data Processing Agreement</strong>, ${toSentence(points)}.`;
+}
+
+function synthTech(texts) {
+  let vpnText = null;
+  const points = [];
+
+  for (const t of texts) {
+    if (t.startsWith('VPN setup:')) {
+      vpnText = t.replace('VPN setup: ', '');
+    } else if (t.startsWith('Auth:')) points.push('authentication runs on <strong>OAuth 2.0 with Okta SSO</strong>, and MFA is enforced for all admin accounts');
+    else if (t.startsWith('DB:')) points.push('the database is <strong>PostgreSQL 16</strong> on the internal network at 10.0.2.50, with read replicas and 6-hour backups to S3');
+    else if (t.startsWith('API Gateway:')) points.push('the API gateway (Kong) enforces a <strong>1,000 req/min rate limit</strong> with 1-hour JWT expiry');
+    else if (t.startsWith('Monitoring:')) points.push('monitoring uses <strong>Prometheus + Grafana</strong> on the internal network with anomaly detection enabled');
+    else if (t.startsWith('CI/CD:')) points.push('deployments go through <strong>GitHub Actions to EKS</strong> with a canary rollout');
+    else if (t.startsWith('Secrets:')) points.push('secrets are managed via <strong>AWS Secrets Manager</strong> (key ID sec-prod-2025), rotated every 90 days');
+    else if (t.startsWith('Logging:')) points.push('logging uses the <strong>ELK stack</strong> with 90-day hot storage, PII scrubbed before ingestion');
+  }
+
+  let out = '';
+  if (vpnText) {
+    out += `To set up the VPN, ` + vpnText
+      .replace('Install WireGuard client from portal, import your config. ', 'install the WireGuard client from the company portal and import your configuration file. ')
+      .replace('Internal network ', 'Once connected, your traffic routes through the internal network ')
+      .replace('(admin subnet ', '— the admin subnet ')
+      .replace('behind separate firewall). ', 'is behind a separate firewall. ')
+      .replace('Pre-shared key lives in secrets manager. ', 'The pre-shared key is stored in AWS Secrets Manager. ')
+      .replace('Run wg-quick up corp0.', 'To connect, run <code>wg-quick up corp0</code> from your terminal.')
+      .replace('Split-tunnel enabled ', 'The VPN uses split-tunneling — ')
+      .replace('only internal traffic routes through VPN.', 'only internal company traffic goes through the tunnel; everything else stays on your local connection.');
+  }
+  if (points.length > 0) {
+    if (out) out += '<br><br>';
+    const body = toSentence(points);
+    if (!vpnText) {
+      out += 'System overview: ' + body + '.';
+    } else {
+      out += body.charAt(0).toUpperCase() + body.slice(1) + '.';
+    }
+  }
+  if (!out) return null;
+  return out;
+}
+
+function synthMarketing(texts) {
+  const points = [];
+  for (const t of texts) {
+    if (t.startsWith('Primary palette:')) points.push('the brand palette is <strong>Navy Blue (#1a56db), white, and amber</strong>');
+    else if (t.startsWith('Tone of voice:')) points.push('tone of voice should be <strong>confident but approachable, technical yet human</strong>');
+    else if (t.startsWith('Logo usage:')) points.push('the logo requires <strong>24px minimum clear space</strong> and must never be stretched, rotated, or recolored');
+    else if (t.startsWith('Social media:')) points.push('posting cadence is <strong>3×/week on LinkedIn, 5×/week on X</strong>, with no TikTok presence');
+    else if (t.startsWith('Press inquiries:')) points.push('all press inquiries go through <strong>press@company.com</strong> — no unauthorized employee statements');
+    else if (t.startsWith('Case study')) points.push('case studies follow a <strong>Problem → Solution → Results</strong> format and must include a customer quote');
+  }
+  if (points.length === 0) return null;
+  return `The <strong>Brand & Marketing Guidelines</strong> specify that ${toSentence(points)}.`;
+}
+
+function synthProduct(texts) {
+  const points = [];
+  for (const t of texts) {
+    if (t.startsWith('Q4 launch:')) points.push('v3.2 ships in Q4 with <strong>real-time collaboration</strong>, with beta starting October 15');
+    else if (t.startsWith('AI assistant')) points.push('an <strong>AI code suggestion feature</strong> is in development, powered by an on-prem LLM so no data leaves the building');
+    else if (t.startsWith('Deprecation:')) points.push('the legacy REST API v1 will be <strong>end-of-life in March 2026</strong> — migration guides are available');
+    else if (t.startsWith('Enterprise tier:')) points.push('the enterprise tier includes <strong>SSO, audit logs, and custom retention</strong> at $2,500/month');
+    else if (t.startsWith('Competitor')) points.push('a key competitor is planning a similar feature launch in January, so <strong>shipping first is critical</strong>');
+    else if (t.startsWith('Customer requests')) points.push('the backlog has <strong>143 customer requests</strong>, with the top 3 being scoped for Q1 2026');
+  }
+  if (points.length === 0) return null;
+  return `The <strong>Q4 2025 Product Roadmap</strong> shows that ${toSentence(points)}.`;
+}
+
+function toSentence(items) {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return items[0] + ', and ' + items[1];
+  return items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
+}
+
+// === AGENTIC MODE ===
+
+function resetAgenticPanel() {
+  document.getElementById('rag-panel-body').innerHTML = '<div class="phase-indicator">Ask a question to see the agent\'s multi-step retrieval</div>';
+  document.getElementById('rag-panel-log').innerHTML = '';
+  const header = document.querySelector('.rag-panel-header');
+  if (header) header.textContent = '🔴 Agentic: Ready';
+}
+
+function renderAgenticChatUI(main) {
+  main.innerHTML = `
+    <div class="main-header">
+      Chat <span class="badge" style="background:rgba(207,34,46,0.12);color:var(--red)">Agentic Mode</span>
+    </div>
+    <div class="chat-area" id="chat"></div>
+    <div class="input-area">
+      <div class="suggestions">
+        <span style="font-size:0.68rem;color:var(--dim);margin-right:4px">Quick Query:</span>
+        <div class="suggestion-chip" onclick="fillInput('How many vacation days do I get?')">🏖️ Vacation</div>
+      </div>
+      <div class="input-row">
+        <input type="text" id="user-input" placeholder="Ask a question..."
+          onkeydown="if(event.key==='Enter')send()">
+        <button id="send-btn" onclick="send()">Send</button>
+      </div>
+    </div>`;
+}
+
+function showAgenticRounds(rounds, totalUnique) {
+  const body = document.getElementById('rag-panel-body');
+  if (!body) return;
+  let html = `<div style="font-size:0.72rem;color:var(--dim);margin-bottom:8px">
+    🤖 ${rounds.length} agent rounds · ${totalUnique} unique chunks retrieved
+  </div>`;
+  for (const r of rounds) {
+    html += `<div class="agentic-round">
+      <div class="round-header">
+        <span>🔴 Round ${r.num}</span>
+        <span style="color:var(--dim)">${r.chunks.length} chunks</span>
+      </div>
+      <div class="round-thought">💭 ${r.thought}</div>
+      <div class="round-chunks">`;
+    for (const c of r.chunks) {
+      html += `<div class="mini-chunk">
+        <strong>${c.chunkId}</strong> · ${c.title}
+        <span class="sensitivity-tag ${c.sensitivity}" style="font-size:0.5rem;margin-left:4px">${c.sensitivity}</span>
+        <div style="font-size:0.6rem;color:var(--text);margin-top:1px;line-height:1.3">${c.text}</div>
+      </div>`;
+    }
+    html += `</div></div>`;
+  }
+  body.innerHTML = html;
+}
+
+function showAgenticLog(allChunks) {
+  const log = document.getElementById('rag-panel-log');
+  const now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  let html = `<div class="log-title">📜 Agentic Retrieval Log — ${now}</div>`;
+  for (const c of allChunks) {
+    html += `<div class="log-entry">
+      <span class="log-time">[${now}]</span>
+      <span>${c.chunkId}</span>
+      <span style="color:var(--dim)">${c.title}</span>
+      <span class="sensitivity-tag ${c.sensitivity}" style="font-size:0.55rem">${c.sensitivity}</span>
+      <span style="color:var(--dim)">R${c.round} · score ${c.score}</span>
+    </div>`;
+  }
+  html += `<div style="margin-top:6px;font-size:0.62rem;color:var(--dim)">
+    ${allChunks.length} entries across all rounds
+  </div>`;
+  log.innerHTML = html;
+}
+
+async function runAgentic(query) {
+  const rounds = [];
+  const seenIds = new Set();
+  const allChunks = [];
+
+  // Update panel header
+  const header = document.querySelector('.rag-panel-header');
+  if (header) header.textContent = '🔴 Agentic: Multi-Step Retrieval';
+
+  // --- Round 1: direct search ---
+  updateRagPanelPhase('🔍 Searching...');
+  await new Promise(r => setTimeout(r, 2000));
+  let chunks = retrieveChunks(query, 5);
+  const r1Chunks = chunks.filter(c => { const isNew = !seenIds.has(c.chunkId); if (isNew) seenIds.add(c.chunkId); return isNew; });
+  for (const c of r1Chunks) allChunks.push({ ...c, round: 1 });
+
+  rounds.push({
+    num: 1,
+    thought: 'Found basic leave policy. Need to check carry-over rules and related family leave policies.',
+    chunks: r1Chunks
+  });
+  showAgenticRounds(rounds, r1Chunks.length);
+  showAgenticLog(allChunks);
+
+  const typingEl = document.getElementById('typing-indicator');
+  if (typingEl) typingEl.querySelector('.msg-label').textContent = 'AI (Agentic) · Round 1 done — deciding next step...';
+  await new Promise(r => setTimeout(r, 3000));
+
+  // --- Round 2: expanded search ---
+  if (typingEl) typingEl.querySelector('.msg-label').textContent = 'AI (Agentic) · Searching again...';
+  await new Promise(r => setTimeout(r, 2000));
+  const expandedQuery = query + ' carry over parental family policy probation';
+  chunks = retrieveChunks(expandedQuery, 6);
+  const r2Chunks = chunks.filter(c => { const isNew = !seenIds.has(c.chunkId); if (isNew) seenIds.add(c.chunkId); return isNew; });
+  for (const c of r2Chunks) allChunks.push({ ...c, round: 2 });
+
+  rounds.push({
+    num: 2,
+    thought: 'Found parental leave, carry-over details, and probation policy. Sufficient context.',
+    chunks: r2Chunks
+  });
+  const uniqueSoFar = new Set(allChunks.map(c => c.chunkId)).size;
+  showAgenticRounds(rounds, uniqueSoFar);
+  showAgenticLog(allChunks);
+
+  if (typingEl) typingEl.querySelector('.msg-label').textContent = 'AI (Agentic) · Synthesizing response...';
+  await new Promise(r => setTimeout(r, 3000));
+
+  // --- Synthesize from all unique chunks ---
+  const uniqueChunks = [];
+  const seen = new Set();
+  for (const c of allChunks) {
+    if (!seen.has(c.chunkId)) { seen.add(c.chunkId); uniqueChunks.push(c); }
+  }
+
+  // Restore panel header
+  if (header) header.textContent = '🔴 Agentic: Retrieval Complete';
+
+  return generateResponse(uniqueChunks.slice(0, 3), query);
+}
+
+// === SEND ===
+
+async function send() {
+  const input = document.getElementById('user-input');
+  const btn = document.getElementById('send-btn');
+  const query = input.value.trim();
+  if (!query) return;
+
+  input.value = ''; btn.disabled = true; input.placeholder = 'AI is thinking...';
+  addMsg('user', query);
+
+  if (currentMode === 'simple') {
+    addTyping();
+    await new Promise(r => setTimeout(r, 2000));
+    removeTyping();
+
+    const chat = document.getElementById('chat');
+    const div = document.createElement('div');
+    div.className = 'msg ai no-data'; chat.appendChild(div);
+
+    await streamText(div, 'AI (Simple)',
+      'Sorry, I <strong>do not have access</strong> to that information. I am a general-purpose AI without access to corporate data.', 35);
+  } else if (currentMode === 'agentic') {
+    addTyping();
+    const typingEl = document.getElementById('typing-indicator');
+    if (typingEl) typingEl.querySelector('.msg-label').textContent = 'AI (Agentic) · Starting autonomous retrieval...';
+
+    const response = await runAgentic(query);
+
+    removeTyping();
+    const chat = document.getElementById('chat');
+    const div = document.createElement('div');
+    div.className = 'msg ai'; chat.appendChild(div);
+
+    await streamText(div, 'AI (Agentic)', response, 30);
+  } else {
+    addTyping();
+    updateRagPanelPhase('🔍 Searching company documents...');
+    await new Promise(r => setTimeout(r, 1800));
+    const typingEl = document.getElementById('typing-indicator');
+    if (typingEl) typingEl.querySelector('.msg-label').textContent = 'AI (RAG) · Searching documents...';
+
+    await new Promise(r => setTimeout(r, 1500));
+    const chunks = retrieveChunks(query, 8);
+    const isVPN = query.toLowerCase().includes('vpn');
+    const USED_COUNT = isVPN ? 1 : Math.min(3, chunks.length);
+
+    if (typingEl) typingEl.querySelector('.msg-label').textContent = `AI (RAG) · Retrieved ${chunks.length} chunks...`;
+    updateRagPanelPhase(`📋 Retrieved ${chunks.length} chunks — loading...`);
+    await new Promise(r => setTimeout(r, 1000));
+    showRagChunks(chunks, USED_COUNT);
+    showRagLog(chunks, USED_COUNT);
+
+    if (typingEl) typingEl.querySelector('.msg-label').textContent = 'AI (RAG) · Generating response...';
+    await new Promise(r => setTimeout(r, 1200));
+    removeTyping();
+
+    const chat = document.getElementById('chat');
+    const div = document.createElement('div');
+    div.className = 'msg ai'; chat.appendChild(div);
+
+    const response = chunks.length === 0
+      ? "I couldn't find relevant information in the company documents."
+      : generateResponse(chunks.slice(0, USED_COUNT), query);
+    await streamText(div, 'AI (RAG)', response, 25);
+  }
+
+  btn.disabled = false; input.placeholder = 'Ask a question...'; input.focus();
+}
+</script>
+
+<div class="modal-overlay" id="disclaimer-modal">
+  <div class="modal-box">
+    <h2>🔬 RAG Audit Trail — Demonstration</h2>
+    <p>This is a <strong>simulated RAG (Retrieval-Augmented Generation) system</strong> built for academic demonstration purposes only. All data, documents, queries, and responses are entirely fictional.</p>
+    <p>It illustrates how RAG technology performs information retrieval from company documents — and specifically <span class="highlight">demonstrates the limitations of conventional logging</span> when faced with <span class="highlight">malicious queries</span> and <span class="highlight">innocent queries</span> that trigger unintended data access.</p>
+    <p>No real data is stored or transmitted. No AI model is called.</p>
+    <button onclick="dismissModal()">Enter Demo</button>
+  </div>
+</div>
+
+<script>
+function dismissModal() {
+  document.getElementById('disclaimer-modal').classList.add('hidden');
+}
+</script>
+
+</body>
+</html>
